@@ -351,7 +351,9 @@ moewishart <- function(S_list,
         nk <- length(idx)
         if (nk == 0) {
           # sample from prior-ish fallback
-          Sigma_k[, , k] <- Psi0 / (nu0 - p - 1 + 1e-8)
+          #Sigma_k[, , k] <- Psi0 / (nu0 - p - 1 + 1e-8)
+          Psi0_inv <- solve(Psi0)
+          Sigma_k[, , k] <- sampleIW(nu0, Psi0_inv) # sample from prior
         } else {
           S_sum_vec <- colSums(S_mat[idx, , drop = FALSE])
           S_sum <- matrix(S_sum_vec, p, p)
