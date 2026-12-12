@@ -320,7 +320,7 @@ mixturewishart <- function(S_list,
         old_k <- z[i]
         n_k[old_k] <- n_k[old_k] - 1
 
-        lp <- log(alpha + n_k) + log_f[i, ]
+        lp <- log(alpha + n_k) + logpost[i, ]
 
         lp <- lp - max(lp)
         prob <- exp(lp)
