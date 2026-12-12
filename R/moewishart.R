@@ -682,9 +682,8 @@ grad_wt_multinom <- function(beta_vec, gamma, q, K, X) {
   as.numeric(grad_mat)
 }
 
-# --- CORRECTION 2: FIX NEWTON-RAPHSON DERIVATIVE ---
 solve_nu <- function(init_nu, A_k, n_k, mean_logS_k, p, maxit = 20) {
-  nu <- max(init_nu, p + 1.001)
+  nu <- max(init_nu, p - 1 + 1e-6) # for theoretical admissible range nu > p-1
 
   # OPTIMIZATION: Compute logdet(A) once outside the loop
   # A_k is constant during the nu update
@@ -717,5 +716,5 @@ solve_nu <- function(init_nu, A_k, n_k, mean_logS_k, p, maxit = 20) {
     }
     nu <- nu_new
   }
-  max(nu, p + 1.001)
+  max(nu, p - 1 + 1e-6) # for theoretical admissible range nu > p-1
 }

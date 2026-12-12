@@ -538,7 +538,7 @@ mixturewishart.em <- function(S_list, K,
     best_params <- list()
 
     max_attempts <- max(10, 5 * n_restarts)
-    for (r in 1:max_attempts)
+    for (r in 1:max_attempts) {
 
       # A. Random Initialization for this attempt
       # Default nu
@@ -601,7 +601,7 @@ mixturewishart.em <- function(S_list, K,
 
       if (r >= n_restarts && is.finite(best_start_loglik)) break
     }
-    
+
     if (!is.finite(best_start_loglik)) stop("All EM initialization attempts failed.")
 
     # Set the main loop variables to the winner
@@ -733,7 +733,7 @@ mixturewishart.em <- function(S_list, K,
         nu_k[k] <- curr_nu
 
         # 3c. Consistency update: Re-calc Sigma with new nu
-        # Sigma_k[[k]] <- Ssum / (N_k[k] * nu_k[k])
+        Sigma_k[[k]] <- Ssum / (N_k[k] * nu_k[k])
       }
     }
     # if (any(nu_k > 1e3)) break
