@@ -517,7 +517,8 @@ moewishart.em <- function(S_list, X, K, maxit = 200, tol = 1e-6, verbose = TRUE,
   small_eps <- ridge
 
   # precompute log|S_i| for all i
-  logdetS <- sapply(S_list, function(S) as.numeric(determinant(S, logarithm = TRUE)$modulus))
+  #logdetS <- sapply(S_list, function(S) as.numeric(determinant(S, logarithm = TRUE)$modulus))
+  logdetS <- sapply(S_list, function(S) 2 * sum(log(diag(chol(S)))) )
 
   # EM loop
   for (iter in 1:maxit) {
