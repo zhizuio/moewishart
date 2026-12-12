@@ -267,8 +267,7 @@ mixturewishart <- function(S_list,
         Sig <- Sigma_k[, , k]
 
         # Cholesky is faster and more stable for determinant/inverse
-        #chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
-        chol_Sig <- chol(Sig)
+        chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
         log_det_Sig <- 2 * sum(log(diag(chol_Sig))) # log|Sigma|
         Sig_inv <- chol2inv(chol_Sig) # Sigma^-1
 

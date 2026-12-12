@@ -356,7 +356,7 @@ moewishart <- function(S_list,
           S_sum_vec <- colSums(S_mat[idx, , drop = FALSE])
           S_sum <- matrix(S_sum_vec, p, p)
           nu_post <- nu0 + nk * nu_k[k]
-          Psi_post <- Psi0 + S_sum
+          Psi_post <- solve(Psi0) + S_sum
           Psi_post_inv <- tryCatch(solve(Psi_post), error = function(e) solve(Psi_post + diag(1e-8, p)))
           Sigma_k[, , k] <- sampleIW(nu_post, Psi_post_inv)
         }
