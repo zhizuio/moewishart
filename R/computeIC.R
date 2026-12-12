@@ -119,9 +119,9 @@ computeIC <- function(fit) {
     }
     AIC <- 2 * k - 2 * loglik
     BIC <- k * log(n) - 2 * loglik
-    # ICL: BIC + sum_i sum_k tau_{ik} log tau_{ik}
-    entropy_term <- sum(tau * log(tau), na.rm = TRUE)
-    ICL <- BIC + entropy_term
+    # ICL: BIC - 2 * sum_i sum_k tau_{ik} log tau_{ik}
+    entropy_term <- sum( tau * log(pmax(tau, .Machine$double.xmin)) )
+    ICL <- BIC - 2 * entropy_term
 
     out <- list(AIC = AIC, BIC = BIC, ICL = ICL)
   }
