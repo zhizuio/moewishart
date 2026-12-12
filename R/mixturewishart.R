@@ -513,7 +513,7 @@ mixturewishart.em <- function(S_list, K,
     as.numeric(determinant(S + diag(p) * 1e-12, logarithm = TRUE)$modulus)
   })
 
-  # --- 1. Initialization (CORRECTED) ---
+  # --- 1. Initialization ---
 
   # =========================================================================
   # PHASE 1: Initialization Selection (Multiple Restarts)
@@ -727,6 +727,20 @@ mixturewishart.em <- function(S_list, K,
     }
     # if (any(nu_k > 1e3)) break
   }
+
+  # Final update for tau, as it was updated only in the E-step not based on estimates from final M-step
+  logdens <- matrix(NA, n, K)
+  for (k in seq_len(K)) {
+    for (i in seq_len(n)) {
+      logdens[i, k] <- dWishart(S_list[[i]], nu_k[k], Sigma_k[[k]], logarithm = TRUE)
+    }
+    logdens[, k] <- logdens[, k] + log(pi_k[k])
+  }
+  maxlog <- apply(logdens, 1, max)
+  denom <- maxlog + log(rowSums(exp(logdens - maxlog)))
+  logtau <- sweep(logdens, 1, denom, FUN = "-")
+  tau <- exp(logtau)
+  loglik_trace[length(loglik_trace)] <- sum(denom)
 
   list(
     pi = pi_k, Sigma = Sigma_k, nu = nu_k, tau = tau,

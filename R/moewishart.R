@@ -493,7 +493,7 @@ moewishart.em <- function(S_list, X, K, maxit = 200, tol = 1e-6, verbose = TRUE,
   p <- nrow(S_list[[1]])
   q <- ncol(X)
 
-  # --- CORRECTION 1: BREAK SYMMETRY IN INITIALIZATION ---
+  # --- BREAK SYMMETRY IN INITIALIZATION ---
 
   if (is.null(init) || is.null(init$beta)) {
     beta_vec <- rep(0, q * (K - 1))
@@ -590,6 +590,21 @@ moewishart.em <- function(S_list, X, K, maxit = 200, tol = 1e-6, verbose = TRUE,
     )
     beta_vec <- opt$par
   }
+
+  # Final update for gamma, as it was updated only in the E-step not based on estimates from final M-step
+  pi_mat <- gating_probs_from_beta(beta_vec, q, K, X)
+  log_f_mat <- matrix(NA, n, K)
+  for (k in 1:K) {
+    for (i in 1:n) {
+      log_f_mat[i, k] <- dWishart(S_list[[i]], nu_vec[k], Sigma_list[[k]], logdetS[i], logarithm = TRUE)
+    }
+  }
+  log_post <- log(pi_mat + 1e-300) + log_f_mat
+  row_max <- apply(log_post, 1, max)
+  exp_shifted <- exp(log_post - row_max)
+  row_sums <- rowSums(exp_shifted)
+  gamma <- exp_shifted / row_sums
+  loglik_hist[iter] <- sum(row_max + log(row_sums))
 
   Beta_mat <- matrix(0, q, K)
   if (K > 1) Beta_mat[, 1:(K - 1)] <- matrix(beta_vec, q, K - 1)
