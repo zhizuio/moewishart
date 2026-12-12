@@ -271,7 +271,8 @@ moewishart <- function(S_list,
       # --- Step 1: compute log-likelihood parts per cluster (vectorized) ---
       for (k in 1:K) {
         Sig <- Sigma_k[, , k]
-        chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-8, p)))
+        # chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-8, p)))
+        chol_Sig <- chol(Sig)
         log_det_Sig <- 2 * sum(log(diag(chol_Sig)))
         Sig_inv <- chol2inv(chol_Sig)
         tr_val <- S_mat %*% as.vector(Sig_inv) # n x 1
@@ -375,7 +376,8 @@ moewishart <- function(S_list,
             if (length(idx) > 0) {
               sum_log_det_S_k <- sum(log_det_S[idx])
               Sig <- Sigma_k[, , k]
-              chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-8, p)))
+              # chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-8, p)))
+              chol_Sig <- chol(Sig)
               log_det_Sig <- 2 * sum(log(diag(chol_Sig)))
               # Sig_inv <- chol2inv(chol_Sig)
               # S_sum_vec <- colSums(S_mat[idx, , drop = FALSE])
@@ -404,6 +406,19 @@ moewishart <- function(S_list,
       }
 
       # --- Compute loglik approx for monitoring ---
+      for (k in 1:K) {
+        Sig <- Sigma_k[, , k]
+        chol_Sig <- chol(Sig)
+        log_det_Sig <- 2 * sum(log(diag(chol_Sig)))
+        Sig_inv <- chol2inv(chol_Sig)
+        tr_val <- S_mat %*% as.vector(Sig_inv) # n x 1
+        nu <- nu_k[k]
+        term1 <- (nu - p - 1) / 2 * log_det_S
+        term2 <- -0.5 * tr_val
+        term3 <- -(nu * p / 2) * log(2) - (nu / 2) * log_det_Sig
+        term4 <- -lmvgamma(nu / 2, p)
+        logpost[, k] <- log(pi_ik[, k] + 1e-300) + term1 + term2 + term3 + term4
+      }
       max_l <- apply(logpost, 1, max)
       row_sums <- exp(logpost - max_l)
       logliks[iter] <- sum(max_l + log(rowSums(row_sums)))

@@ -267,7 +267,8 @@ mixturewishart <- function(S_list,
         Sig <- Sigma_k[, , k]
 
         # Cholesky is faster and more stable for determinant/inverse
-        chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
+        # chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
+        chol_Sig <- chol(Sig)
         log_det_Sig <- 2 * sum(log(diag(chol_Sig))) # log|Sigma|
         Sig_inv <- chol2inv(chol_Sig) # Sigma^-1
 
@@ -386,7 +387,8 @@ mixturewishart <- function(S_list,
               # We already have Sig_inv from Step 1?
               # No, Step 3 updated Sigma. We must re-invert current Sigma.
               Sig <- Sigma_k[, , k]
-              chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
+              # chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
+              chol_Sig <- chol(Sig)
               log_det_Sig <- 2 * sum(log(diag(chol_Sig)))
               # Sig_inv <- chol2inv(chol_Sig)
 
@@ -425,13 +427,22 @@ mixturewishart <- function(S_list,
       # browser() ##TODO: check bugs in updating nu_k
       # nu_k <- c(8, 12, 3)
 
-      # --- Calculate LogLik for history (fast approximation using Step 1 data) ---
-      # We actually calculated logpost at the start of the loop (using old params).
-      # We can use that for the record, or re-calc.
-      # Using the one from Step 1 is "Lag-1" loglik but much faster.
-      # For strictness, let's recalculate using log-sum-exp on logpost:
-      # Note: logpost updated in Step 1 corresponds to Z sampling.
-
+      # --- Calculate LogLik for history ---
+      
+      for (k in 1:K) {
+        Sig <- Sigma_k[, , k]
+        # chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
+        chol_Sig <- chol(Sig)
+        log_det_Sig <- 2 * sum(log(diag(chol_Sig))) # log|Sigma|
+        Sig_inv <- chol2inv(chol_Sig) # Sigma^-1
+        tr_val <- drop(S_mat %*% as.vector(Sig_inv))
+        nu <- nu_k[k]
+        term1 <- (nu - p - 1) / 2 * log_det_S
+        term2 <- -0.5 * tr_val
+        term3 <- -(nu * p / 2) * log(2) - (nu / 2) * log_det_Sig
+        term4 <- -lmvgamma(nu / 2, p)
+        logpost[, k] <- log(pi_k[k] + 1e-300) + term1 + term2 + term3 + term4
+      }
       # Fast LogSumExp on rows
       max_l <- apply(logpost, 1, max)
       row_sums <- exp(logpost - max_l)
