@@ -1,5 +1,10 @@
 <div style="text-align: left;">
 
+### moewishart 2.0 (2026-12-12) 
+
+* Fix undefined `p` in function `computeIC()`
+
+
 ### moewishart 1.2 (2026-06-04) 
 
 * Fix typos

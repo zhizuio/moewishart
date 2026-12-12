@@ -137,6 +137,7 @@ computeIC <- function(fit) {
     # Compute ICL
     n <- NCOL(log_lik)
     K <- dim(fit$pi_ik)[3]
+    p <- nrow(fit$Sigma[[1]])
     if (inherits(fit, "mixturewishart.bayes")) {
       q <- 0
     } else {
