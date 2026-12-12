@@ -4,7 +4,7 @@
 \alias{dWishart}
 \title{density of Wishart distribution}
 \usage{
-dWishart(S, nu, Sigma, detS_val = NULL, logarithm = TRUE)
+dWishart(S, nu, Sigma, logdetS = NULL, logarithm = TRUE)
 }
 \arguments{
 \item{S}{Numeric \eqn{p \times p} SPD matrix at which to evaluate the
@@ -14,7 +14,7 @@ density.}
 
 \item{Sigma}{Numeric \eqn{p \times p} SPD scale matrix \eqn{\Sigma}.}
 
-\item{detS_val}{Optional numeric. Precomputed \eqn{\log|S|} to reuse;
+\item{logdetS}{Optional numeric. Precomputed \eqn{\log|S|} to reuse;
 if \code{NULL}, it is computed internally.}
 
 \item{logarithm}{Logical. If \code{TRUE}, return log-density;
@@ -42,7 +42,7 @@ where \eqn{\Gamma_p(\cdot)} is the multivariate gamma function and
 \eqn{p} is the dimension.
 
 Note that
-(i) \code{detS_val} can be supplied to avoid recomputing \eqn{\log|S|},
+(i) \code{logdetS} can be supplied to avoid recomputing \eqn{\log|S|},
  which is useful inside EM/MCMC loops, and
  (ii) small diagonal jitter is added internally to \eqn{S} and \eqn{\Sigma}
  when computing determinants or solves for numerical stability.

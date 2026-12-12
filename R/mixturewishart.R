@@ -242,7 +242,7 @@ mixturewishart <- function(S_list,
     ## nsave <- floor((niter - burnin) / thin)
     nsave <- floor(niter / thin)
     if (nsave < 1) nsave <- 1
-    out_pi_ik <- array(NA, dim = c(nsave, n, K))
+    #out_pi_ik <- array(NA, dim = c(nsave, n, K))
     out_pi <- matrix(NA, nrow = nsave, ncol = K)
     out_nu <- matrix(NA, nrow = nsave, ncol = K)
     out_Sigma <- vector("list", nsave)
@@ -267,7 +267,8 @@ mixturewishart <- function(S_list,
         Sig <- Sigma_k[, , k]
 
         # Cholesky is faster and more stable for determinant/inverse
-        chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
+        #chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
+        chol_Sig <- chol(Sig)
         log_det_Sig <- 2 * sum(log(diag(chol_Sig))) # log|Sigma|
         Sig_inv <- chol2inv(chol_Sig) # Sigma^-1
 
@@ -275,7 +276,7 @@ mixturewishart <- function(S_list,
         # Tr(Sigma^-1 * S_i) is the dot product of vec(Sigma^-1) and vec(S_i)
         # We calculate this for ALL i at once via matrix multiplication
         # S_mat is (n x p^2), as.vector(Sig_inv) is (p^2 x 1) -> Result (n x 1)
-        tr_val <- S_mat %*% as.vector(Sig_inv)
+        tr_val <- drop(S_mat %*% as.vector(Sig_inv))
 
         # Calculate log-density for all n points
         # term1: (nu - p - 1)/2 * log|S|
@@ -291,28 +292,46 @@ mixturewishart <- function(S_list,
 
         # logpost[, k] <- log(pi_k[k] + 1e-300) + term1 + term2 + term3 + term4
         logpost[, k] <- term1 + term2 + term3 + term4
-        if (marginal.z) {
-          logpost[, k] <- logpost[, k] + log(alpha[k] + n_k[k] - as.numeric(z == k) + 1e-300)
-        } else {
-          logpost[, k] <- logpost[, k] + log(pi_k[k] + 1e-300)
-        }
+        # if (marginal.z) {
+        #   logpost[, k] <- logpost[, k] + log(alpha[k] + n_k[k] - as.numeric(z == k) + 1e-300)
+        # } else {
+        #   logpost[, k] <- logpost[, k] + log(pi_k[k] + 1e-300)
+        # }
       }
 
-      # Sample z
-      # Vectorized sampling is hard in base R, looping sample.int is okay
-      # but we can optimize the probability normalization
-      # Using pure R loop for sampling is usually fast enough compared to the math above
-      pi_ik <- matrix(NA, nrow = n, ncol = K)
+      ## Sequential collapsed Gibbs update
+
+      # # Sample z
+      # # Vectorized sampling is hard in base R, looping sample.int is okay
+      # # but we can optimize the probability normalization
+      # # Using pure R loop for sampling is usually fast enough compared to the math above
+      # pi_ik <- matrix(NA, nrow = n, ncol = K)
+      # for (i in 1:n) {
+      #   lp <- logpost[i, ]
+      #   lp <- lp - max(lp)
+      #   prob <- exp(lp)
+      #   z[i] <- sample.int(K, 1, prob = prob)
+      #   pi_ik[i, ] <- prob / sum(prob)
+      # }
+      if (!marginal.z) stop("Only collapsed Gibbs is supported!")
+      n_k <- as.numeric(table(factor(z, levels = 1:K)))
+
       for (i in 1:n) {
-        lp <- logpost[i, ]
+        old_k <- z[i]
+        n_k[old_k] <- n_k[old_k] - 1
+
+        lp <- log(alpha + n_k) + log_f[i, ]
+
         lp <- lp - max(lp)
         prob <- exp(lp)
+        prob <- prob / sum(prob)
+
         z[i] <- sample.int(K, 1, prob = prob)
-        pi_ik[i, ] <- prob / sum(prob)
+
+        n_k[z[i]] <- n_k[z[i]] + 1
       }
 
       # --- Step 2: Update Weights pi ---
-      n_k <- as.numeric(table(factor(z, levels = 1:K)))
       pi_k <- as.numeric(rdirichlet(1, alpha + n_k))
       # pi_k <- c(0.35, 0.40, 0.25)
 
@@ -425,7 +444,7 @@ mixturewishart <- function(S_list,
       if (iter %% thin == 0) {
         iter_save <- iter_save + 1
         if (iter_save <= nsave) {
-          out_pi_ik[iter_save, , ] <- pi_ik
+          #out_pi_ik[iter_save, , ] <- pi_ik
           out_pi[iter_save, ] <- pi_k
           out_nu[iter_save, ] <- nu_k
           out_Sigma[[iter_save]] <- Sigma_k
@@ -447,7 +466,7 @@ mixturewishart <- function(S_list,
     sigma_posterior_mean <- Reduce("+", out_Sigma) / length(out_Sigma)
 
     ret <- list(
-      pi_ik = out_pi_ik,
+      #pi_ik = out_pi_ik,
       pi = out_pi, nu = out_nu, Sigma = out_Sigma, z = out_z,
       sigma_posterior_mean = sigma_posterior_mean,
       estimate_nu = estimate_nu,

@@ -29,7 +29,7 @@ For EM fits:
         where \eqn{k} is the number of free parameters and
         \eqn{\ell} is the maximized log-likelihood (last EM iteration).
   \item BIC: \eqn{\mathrm{BIC} = k \log n - 2\ell}.
-  \item ICL: \eqn{\mathrm{ICL} = \mathrm{BIC} + \sum_{i=1}^n
+  \item ICL: \eqn{\mathrm{ICL} = \mathrm{BIC} - 2\sum_{i=1}^n
         \sum_{k=1}^K \tau_{ik}\log \tau_{ik}},
         i.e., BIC plus the entropy term (classification likelihood
         approximation).

@@ -9,18 +9,24 @@ export(plotMCMC)
 export(rdirichlet)
 export(sampleIW)
 export(simData)
-importFrom(graphics,legend)
-importFrom(graphics,matplot)
+importFrom(graphics,
+  legend,
+  matplot
+)
 importFrom(loo,loo)
-importFrom(stats,kmeans)
-importFrom(stats,optim)
-importFrom(stats,pnorm)
-importFrom(stats,rWishart)
-importFrom(stats,rbinom)
-importFrom(stats,rexp)
-importFrom(stats,rgamma)
-importFrom(stats,rnorm)
-importFrom(stats,runif)
-importFrom(stats,toeplitz)
-importFrom(utils,combn)
-importFrom(utils,tail)
+importFrom(stats,
+  kmeans,
+  optim,
+  pnorm,
+  rWishart,
+  rbinom,
+  rexp,
+  rgamma,
+  rnorm,
+  runif,
+  toeplitz
+)
+importFrom(utils,
+  combn,
+  tail
+)
