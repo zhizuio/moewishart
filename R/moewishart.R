@@ -539,6 +539,7 @@ moewishart.em <- function(S_list, X, K, maxit = 200, tol = 1e-6, verbose = TRUE,
 
   # EM loop
   for (iter in 1:maxit) {
+    mstep_executed <- FALSE
     # --- E-step ---
     pi_mat <- gating_probs_from_beta(beta_vec, q, K, X)
     log_f_mat <- matrix(NA, n, K)
@@ -587,7 +588,7 @@ moewishart.em <- function(S_list, X, K, maxit = 200, tol = 1e-6, verbose = TRUE,
 
         # Update Sigma using the NEW nu
         Sigma_new <- A_list[[k]] / (nu_vec[k] * n_k[k])
-        Sigma_new <- Sigma_new + diag(small_eps, p)
+        # Sigma_new <- Sigma_new + diag(small_eps, p)
         Sigma_list[[k]] <- (Sigma_new + t(Sigma_new)) / 2
       } else {
         # Reset empty component (optional strategy)
@@ -604,22 +605,28 @@ moewishart.em <- function(S_list, X, K, maxit = 200, tol = 1e-6, verbose = TRUE,
       method = "BFGS", gamma = gamma, control = list(maxit = 300)
     )
     beta_vec <- opt$par
+    mstep_executed <- TRUE
   }
 
-  # Final update for gamma, as it was updated only in the E-step not based on estimates from final M-step
-  pi_mat <- gating_probs_from_beta(beta_vec, q, K, X)
-  log_f_mat <- matrix(NA, n, K)
-  for (k in 1:K) {
-    for (i in 1:n) {
-      log_f_mat[i, k] <- dWishart(S_list[[i]], nu_vec[k], Sigma_list[[k]], logdetS[i], logarithm = TRUE)
+  if (mstep_executed) {
+    # Final update for gamma, as it was updated only in the E-step not based on estimates from final M-step
+    pi_mat <- gating_probs_from_beta(beta_vec, q, K, X)
+    log_f_mat <- matrix(NA, n, K)
+    for (k in 1:K) {
+      for (i in 1:n) {
+        log_f_mat[i, k] <- dWishart(S_list[[i]], nu_vec[k], Sigma_list[[k]], logdetS[i], logarithm = TRUE)
+      }
     }
+    log_post <- log(pi_mat + 1e-300) + log_f_mat
+    row_max <- apply(log_post, 1, max)
+    exp_shifted <- exp(log_post - row_max)
+    row_sums <- rowSums(exp_shifted)
+    gamma <- exp_shifted / row_sums
+    final_loglik <- sum(row_max + log(row_sums))
+    loglik_hist <- c(loglik_hist[seq_len(iter)], final_loglik)
+  } else {
+    loglik_hist <- loglik_hist[seq_len(iter)]
   }
-  log_post <- log(pi_mat + 1e-300) + log_f_mat
-  row_max <- apply(log_post, 1, max)
-  exp_shifted <- exp(log_post - row_max)
-  row_sums <- rowSums(exp_shifted)
-  gamma <- exp_shifted / row_sums
-  loglik_hist[iter] <- sum(row_max + log(row_sums))
 
   Beta_mat <- matrix(0, q, K)
   if (K > 1) Beta_mat[, 1:(K - 1)] <- matrix(beta_vec, q, K - 1)
@@ -707,8 +714,9 @@ solve_nu <- function(init_nu, A_k, n_k, mean_logS_k, p, maxit = 20) {
     nu_new <- nu - fval / df
 
     # Boundary check
-    if (!is.finite(nu_new) || nu_new <= p + 1e-6) {
-      nu_new <- (nu + (p + 1.0)) / 2
+    lower <- p - 1 + 1e-6 # for theoretical admissible range nu > p-1
+    if (!is.finite(nu_new) || nu_new <= lower) {
+      nu_new <- (nu + lower) / 2
     }
     if (abs(nu_new - nu) < 1e-6) {
       nu <- nu_new
@@ -716,5 +724,5 @@ solve_nu <- function(init_nu, A_k, n_k, mean_logS_k, p, maxit = 20) {
     }
     nu <- nu_new
   }
-  max(nu, p - 1 + 1e-6) # for theoretical admissible range nu > p-1
+  max(nu, p - 1 + 1e-6) 
 }
