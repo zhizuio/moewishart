@@ -594,7 +594,7 @@ mixturewishart.em <- function(S_list, K,
       # C. Compare and Store
       if (verbose) cat(sprintf("  -> Restart %d: Loglik = %.2f\n", r, curr_loglik))
 
-      if (is.finite(current_loglik) && curr_loglik > best_start_loglik) {
+      if (is.finite(curr_loglik) && curr_loglik > best_start_loglik) {
         best_start_loglik <- curr_loglik
         best_params <- list(pi = curr_pi, Sigma = curr_Sigma, nu = curr_nu)
       }
