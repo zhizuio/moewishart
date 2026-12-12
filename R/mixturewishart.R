@@ -428,7 +428,7 @@ mixturewishart <- function(S_list,
       # nu_k <- c(8, 12, 3)
 
       # --- Calculate LogLik for history ---
-      
+
       for (k in 1:K) {
         Sig <- Sigma_k[, , k]
         # chol_Sig <- tryCatch(chol(Sig), error = function(e) chol(Sig + diag(1e-6, p)))
@@ -537,9 +537,8 @@ mixturewishart.em <- function(S_list, K,
     best_start_loglik <- -Inf
     best_params <- list()
 
-    r <- 1
-    repeat {
-      ## for (r in 1:n_restarts) {
+    max_attempts <- max(10, 5 * n_restarts)
+    for (r in 1:max_attempts)
 
       # A. Random Initialization for this attempt
       # Default nu
@@ -595,14 +594,15 @@ mixturewishart.em <- function(S_list, K,
       # C. Compare and Store
       if (verbose) cat(sprintf("  -> Restart %d: Loglik = %.2f\n", r, curr_loglik))
 
-      if (curr_loglik > best_start_loglik) {
+      if (is.finite(current_loglik) && curr_loglik > best_start_loglik) {
         best_start_loglik <- curr_loglik
         best_params <- list(pi = curr_pi, Sigma = curr_Sigma, nu = curr_nu)
       }
 
-      if (r >= n_restarts && curr_loglik > -Inf) break
-      r <- r + 1
+      if (r >= n_restarts && is.finite(best_start_loglik)) break
     }
+    
+    if (!is.finite(best_start_loglik)) stop("All EM initialization attempts failed.")
 
     # Set the main loop variables to the winner
     pi_k <- best_params$pi
