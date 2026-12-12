@@ -586,7 +586,7 @@ moewishart.em <- function(S_list, X, K, maxit = 200, tol = 1e-6, verbose = TRUE,
     opt <- optim(beta_vec,
       fn = neg_wt_multinom, gr = grad_wt_multinom,
       q, K, X, # Further arguments to be passed to fn and gr
-      method = "BFGS", gamma = gamma, control = list(maxit = 50)
+      method = "BFGS", gamma = gamma, control = list(maxit = 300)
     )
     beta_vec <- opt$par
   }
