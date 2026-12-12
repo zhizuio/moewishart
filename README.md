@@ -34,8 +34,8 @@ Install the latest development version from
 [GitHub](https://github.com/zhizuio/moewishart):
 
 ``` r
-# library("devtools")
-devtools::install_github("zhizuio/moewishart")
+# library("pak")
+pak::pak("zhizuio/moewishart@development")
 ```
 
 ## Example

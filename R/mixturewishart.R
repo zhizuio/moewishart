@@ -234,7 +234,7 @@ mixturewishart <- function(S_list,
         # OPTIMIZATION: Fast matrix sum using colSums on vectorized data
         S_sum_vec <- colSums(S_mat[idx, , drop = FALSE])
         S_sum <- matrix(S_sum_vec, p, p)
-        Sigma_k[, , k] <- (Psi0 + S_sum) / (nu0 + length(idx) * nu_k[k] - p - 1)
+        Sigma_k[, , k] <- (solve(Psi0) + S_sum) / (nu0 + length(idx) * nu_k[k] - p - 1)
       }
     }
 
@@ -341,7 +341,7 @@ mixturewishart <- function(S_list,
         nk <- length(idx)
 
         if (nk == 0) {
-          Sigma_k[, , k] <- sampleIW(nu0, solve(Psi0))
+          Sigma_k[, , k] <- sampleIW(nu0, Psi0)
         } else {
           # OPTIMIZATION: Fast Sum
           S_sum_vec <- colSums(S_mat[idx, , drop = FALSE])
@@ -519,242 +519,198 @@ mixturewishart.em <- function(S_list, K,
   n <- length(S_list)
   p <- ncol(S_list[[1]])
 
-  # Pre-compute log|S_i| as it is constant throughout EM
-  logdetS <- sapply(S_list, function(S) {
-    as.numeric(determinant(S + diag(p) * 1e-12, logarithm = TRUE)$modulus)
-  })
 
-  # --- 1. Initialization ---
+  logdetS <- vapply(S_list, function(S) {
+    R <- tryCatch(chol(S), error = function(e) NULL)
+    if (is.null(R)) stop("All observed matrices must be positive definite.")
+    2 * sum(log(diag(R)))
+  }, numeric(1))
 
-  # =========================================================================
-  # PHASE 1: Initialization Selection (Multiple Restarts)
-  # =========================================================================
 
-  # We only run restarts if the user did NOT provide specific starting Sigma/pi
+  # --- 1. Initialization: multiple restarts unless all values supplied ---
   if (is.null(init_Sigma) && is.null(init_pi) && is.null(init_nu)) {
     if (verbose) cat("Running", n_restarts, "initialization restarts...\n")
-
     best_start_loglik <- -Inf
-    best_params <- list()
-
-    max_attempts <- max(10, 5 * n_restarts)
-    for (r in 1:max_attempts) {
-
-      # A. Random Initialization for this attempt
-      # Default nu
-      curr_nu <- if (is.null(init_nu)) rep_len(c(p + 1, p + 5), length.out = K) else init_nu
+    best_params <- NULL
+    max_attempts <- max(10L, 5L * n_restarts)
+    for (r in seq_len(max_attempts)) {
+      curr_nu <- rep_len(c(p + 1, p + 5), length.out = K)
       tamtam <- rgamma(K, shape = 1)
       curr_pi <- tamtam / sum(tamtam)
-
-      # Random centers
       rand_indices <- sample(seq_len(n), K)
-      curr_Sigma <- lapply(seq_len(K), function(k) {
-        idx <- rand_indices[k]
-        S_list[[idx]] / curr_nu[k]
-      })
-
-      # B. Run "Small EM" (Short Loop)
-      curr_loglik <- -Inf
-
-      for (small_it in 1:restart_iters) {
-        # E-Step (Simplified)
-        logdens <- matrix(NA, n, K)
-        for (k in seq_len(K)) {
-          for (i in seq_len(n)) {
-            # if(is.null(curr_Sigma[[k]])) browser()
-            logdens[i, k] <- dWishart(S_list[[i]], curr_nu[k], curr_Sigma[[k]],
-              logarithm = TRUE
-            )
-          }
-          logdens[, k] <- logdens[, k] + log(curr_pi[k])
-        }
-        maxlog <- apply(logdens, 1, max)
-        denom <- maxlog + log(rowSums(exp(logdens - maxlog)))
-        logtau <- sweep(logdens, 1, denom, FUN = "-")
-        tau <- exp(logtau)
-        curr_loglik <- sum(denom)
-
-        # M-Step (Simplified - update Pi and Sigma only, keep Nu fixed for stability in init)
-        N_k <- colSums(tau)
+      curr_Sigma <- lapply(seq_len(K), function(k) S_list[[rand_indices[k]]] / curr_nu[k])
+      collapsed <- FALSE
+      for (small_it in seq_len(restart_iters)) {
+        step <- tryCatch(estep(S_list, n, K, curr_pi, curr_Sigma, curr_nu), error = function(e) NULL)
+        if (is.null(step)) break
+        stats <- weighted_sums(S_list, K, p, step$tau)
+        N_k <- stats$N_k
+        if (any(N_k < 1e-6)) { collapsed <- TRUE; break }
         curr_pi <- N_k / n
-
-        # Check for collapse
-        if (any(N_k < 1e-6)) {
-          curr_loglik <- -Inf
-          break
-        }
-
-        for (k in seq_len(K)) {
-          Ssum <- matrix(0, p, p)
-          for (i in seq_len(n)) if (tau[i, k] > 1e-10) Ssum <- Ssum + tau[i, k] * S_list[[i]]
-          curr_Sigma[[k]] <- Ssum / (N_k[k] * curr_nu[k])
-        }
+        for (k in seq_len(K))
+          curr_Sigma[[k]] <- stats$Ssum_list[[k]] / (N_k[k] * curr_nu[k])
       }
-
-      # C. Compare and Store
-      if (verbose) cat(sprintf("  -> Restart %d: Loglik = %.2f\n", r, curr_loglik))
-
-      if (is.finite(curr_loglik) && curr_loglik > best_start_loglik) {
-        best_start_loglik <- curr_loglik
+      # Score parameters AFTER the last short M-step.
+      score <- if (collapsed) -Inf else tryCatch(
+        estep(S_list, n, K, curr_pi, curr_Sigma, curr_nu)$loglik, error = function(e) -Inf)
+      if (verbose) cat(sprintf(" -> Restart %d: Loglik = %.2f\n", r, score))
+      if (is.finite(score) && score > best_start_loglik) {
+        best_start_loglik <- score
         best_params <- list(pi = curr_pi, Sigma = curr_Sigma, nu = curr_nu)
       }
-
       if (r >= n_restarts && is.finite(best_start_loglik)) break
     }
-
-    if (!is.finite(best_start_loglik)) stop("All EM initialization attempts failed.")
-
-    # Set the main loop variables to the winner
+    if (is.null(best_params)) stop("All EM initialization attempts failed.")
     pi_k <- best_params$pi
     Sigma_k <- best_params$Sigma
     nu_k <- best_params$nu
   } else {
-    if (is.null(init_Sigma) || is.null(init_pi) || is.null(init_nu)) {
+    if (is.null(init_Sigma) || is.null(init_pi) || is.null(init_nu))
       stop("Please provide all initial values of 'init_Sigma', 'init_pi' and 'init_nu'!")
-    }
-    # Manual initialization provided by user
-    if (is.null(init_pi)) pi_k <- rep(1 / K, K) else pi_k <- init_pi
-    if (is.null(init_nu)) nu_k <- rep(p + 5, K) else nu_k <- init_nu
+    pi_k <- init_pi
     Sigma_k <- init_Sigma
+    nu_k <- init_nu
   }
 
-  tau <- matrix(0, n, K)
+  # --- 2. EM/ECM loop ---
   loglik_trace <- numeric()
-
+  iterations <- 0
   for (iter in seq_len(maxiter)) {
-    # --- 2. E-Step ---
-    logdens <- matrix(NA, n, K)
+    current <- estep(S_list, n, K, pi_k, Sigma_k, nu_k)
+    current_loglik <- current$loglik
+    tau <- current$tau
+    if (length(loglik_trace) == 0L) loglik_trace <- current_loglik
 
-    for (k in seq_len(K)) {
-      # Vectorize this loop if possible, but loop is okay for readability
-      for (i in seq_len(n)) {
-        # if(is.null(Sigma_k[[k]])) browser()
-        logdens[i, k] <- dWishart(S_list[[i]], nu_k[k], Sigma_k[[k]],
-          logarithm = TRUE
-        )
+    if (verbose && iter %% 10L == 0L)
+      cat(sprintf("Iter %3d | Loglik: %.4f | Nu: %s\n",
+                  iter, current_loglik, paste(round(nu_k, 2), collapse = ", ")))
+
+    # --- 3. M-step ---
+    stats <- weighted_sums(S_list, K, p, tau)
+    N_k <- stats$N_k
+    Ssum_list <- stats$Ssum_list
+    if (any(N_k < 1e-6)) {
+      warning("Near-empty component: stopping at last valid parameters.")
+      break
+    }
+    proposed_pi <- N_k / n
+    proposed_Sigma <- Sigma_k
+    proposed_nu <- nu_k
+    for (k in seq_len(K))
+      proposed_Sigma[[k]] <- Ssum_list[[k]] / (N_k[k] * proposed_nu[k])
+
+    if (estimate_nu) {
+      for (k in seq_len(K)) {
+        T1k <- sum(tau[, k] * logdetS)
+        proposed_nu[k] <- update_nu(p, proposed_nu[k], proposed_Sigma[[k]],
+                                    N_k[k], T1k, Ssum_list[[k]])
+        # Component-specific sufficient statistic, not the last loop's Ssum.
+        proposed_Sigma[[k]] <- Ssum_list[[k]] / (N_k[k] * proposed_nu[k])
       }
-      logdens[, k] <- logdens[, k] + log(pi_k[k])
     }
-
-    # Log-Sum-Exp for numerical stability
-    maxlog <- apply(logdens, 1, max)
-    # Prevent underflow for very small probabilities
-    denom <- maxlog + log(rowSums(exp(logdens - maxlog)))
-    logtau <- sweep(logdens, 1, denom, FUN = "-")
-    tau <- exp(logtau)
-
-    current_loglik <- sum(denom)
-    loglik_trace <- c(loglik_trace, current_loglik)
-
-    if (verbose && iter %% 10 == 0) {
-      cat(sprintf(
-        "Iter %3d | Loglik: %.4f | Nu: %s\n",
-        iter, current_loglik, paste(round(nu_k, 2), collapse = ", ")
-      ))
+    proposed <- tryCatch(estep(S_list, n, K, proposed_pi, proposed_Sigma, proposed_nu),
+                         error = function(e) NULL)
+    if (is.null(proposed) || !is.finite(proposed$loglik) ||
+        proposed$loglik < current_loglik - 1e-7 * (1 + abs(current_loglik))) {
+      warning("EM update failed to improve log likelihood; keeping last valid parameters.")
+      break
     }
-
-    # Convergence check
-    if (iter > 2 && abs(loglik_trace[iter] - loglik_trace[iter - 1]) < tol) {
+    pi_k <- proposed_pi
+    Sigma_k <- proposed_Sigma
+    nu_k <- proposed_nu
+    iterations <- iter
+    loglik_trace <- c(loglik_trace, proposed$loglik)
+    if (abs(proposed$loglik - current_loglik) <= tol * (1 + abs(current_loglik))) {
       if (verbose) cat("Converged at iteration", iter, "\n")
       break
     }
-
-    # --- 3. M-Step ---
-    N_k <- colSums(tau)
-    pi_k <- N_k / n
-
-    # Prevent collapse of clusters
-    if (any(N_k < 1e-6)) {
-      # Re-initialize empty cluster to a random data point
-      bad_k <- which(N_k < 1e-6)
-      for (bk in bad_k) {
-        ridx <- sample(n, 1)
-        Sigma_k[[bk]] <- S_list[[ridx]] / nu_k[bk]
-        N_k[bk] <- 1 # Soft reset
-      }
-    }
-
-    for (k in seq_len(K)) {
-      # Weighted sum of S_i
-      # Using Reduce is okay, but loop accumulation is often clearer/faster in R for lists
-      Ssum <- matrix(0, p, p)
-      for (i in seq_len(n)) {
-        if (tau[i, k] > 1e-10) { # Sparse update optimization
-          Ssum <- Ssum + tau[i, k] * S_list[[i]]
-        }
-      }
-
-      # 3a. Update Sigma (conditional on current nu)
-      Sigma_k[[k]] <- Ssum / (N_k[k] * nu_k[k])
-    }
-
-    for (k in seq_len(K)) {
-      # 3b. Update Nu (if requested)
-      if (estimate_nu) {
-        # Profile Log-Likelihood maximization for nu
-        # Target: log(nu/2) + psi(nu/2 + ...) terms vs Data Stats
-
-        T1k <- sum(tau[, k] * logdetS)
-        logdetSig <- as.numeric(determinant(Sigma_k[[k]] + diag(p) * 1e-12,
-          logarithm = TRUE
-        )$modulus)
-
-        lhs <- (T1k / N_k[k]) - logdetSig - p * log(2)
-
-        # Newton-Raphson functions
-
-        f_optim <- function(v) {
-          # We want to find root of: LHS - sum(digamma(v/2 + ...))
-          # , strictly: E[log|W|] = log|Sigma| + p*log(2) + sum(digamma(...))
-          # So sum(digamma(...)) = E[log|W|] - log|Sigma| - p*log(2) = LHS.
-          # So we want: LHS - sum(digamma(...)) = 0
-          lhs - sum(digamma(v / 2 + (1 - seq_len(p)) / 2))
-        }
-
-        fp_optim <- function(v) {
-          -0.5 * sum(trigamma(v / 2 + (1 - seq_len(p)) / 2))
-        }
-
-        # Newton Iteration
-        curr_nu <- nu_k[k]
-        for (nm in 1:50) {
-          val <- f_optim(curr_nu)
-          grad <- fp_optim(curr_nu)
-          if (is.na(val) || is.na(grad) || abs(grad) < 1e-8) break
-
-          step <- val / grad
-          curr_nu <- curr_nu - step
-
-          # Constraints
-          if (curr_nu <= p) curr_nu <- p + 0.1
-          if (curr_nu > 1e3) curr_nu <- 1e3
-          if (abs(step) < 1e-4) break
-        }
-        nu_k[k] <- curr_nu
-
-        # 3c. Consistency update: Re-calc Sigma with new nu
-        Sigma_k[[k]] <- Ssum / (N_k[k] * nu_k[k])
-      }
-    }
-    # if (any(nu_k > 1e3)) break
   }
+  # Final responsibilities always match the returned parameters.
+  final <- estep(S_list, n, K, pi_k, Sigma_k, nu_k)
+  list(pi = pi_k, Sigma = Sigma_k, nu = nu_k, tau = final$tau,
+       loglik = loglik_trace, iterations = iterations)
+}
 
-  # Final update for tau, as it was updated only in the E-step not based on estimates from final M-step
+
+## -- Helper functions for EM algorithm --
+
+# Evaluate the actual observed-data likelihood and responsibilities.
+estep <- function(S_list, n, K, pi, Sigma, nu) {
   logdens <- matrix(NA, n, K)
   for (k in seq_len(K)) {
     for (i in seq_len(n)) {
-      logdens[i, k] <- dWishart(S_list[[i]], nu_k[k], Sigma_k[[k]], logarithm = TRUE)
+      logdens[i, k] <- dWishart(S_list[[i]], nu[k], Sigma[[k]], logarithm = TRUE)
     }
-    logdens[, k] <- logdens[, k] + log(pi_k[k])
+    logdens[, k] <- logdens[, k] + log(pi[k])
   }
-  maxlog <- apply(logdens, 1, max)
+  maxlog <- apply(logdens, 1L, max)
+  if (any(!is.finite(maxlog))) stop("Nonfinite component log densities.")
   denom <- maxlog + log(rowSums(exp(logdens - maxlog)))
-  logtau <- sweep(logdens, 1, denom, FUN = "-")
-  tau <- exp(logtau)
-  loglik_trace[length(loglik_trace)] <- sum(denom)
+  if (any(!is.finite(denom))) stop("Nonfinite observed log likelihood.")
+  list(tau = exp(sweep(logdens, 1L, denom, FUN = "-")), loglik = sum(denom))
+}
 
-  list(
-    pi = pi_k, Sigma = Sigma_k, nu = nu_k, tau = tau,
-    loglik = loglik_trace, iterations = iter
-  )
+weighted_sums <- function(S_list, K, p, tau) {
+  N_k <- colSums(tau)
+  Ssum_list <- vector("list", K)
+  for (k in seq_len(K)) {
+    Ssum <- matrix(0, p, p)
+    for (i in seq_len(n)) Ssum <- Ssum + tau[i, k] * S_list[[i]]
+    Ssum_list[[k]] <- (Ssum + t(Ssum)) / 2
+  }
+  list(N_k = N_k, Ssum_list = Ssum_list)
+}
+
+# Conditional Q(nu | Sigma, tau), omitting terms independent of nu.
+# This is maximized with Sigma held fixed, as in the original ECM scheme.
+update_nu <- function(p, nu_old, Sigma, Nk, T1k, Ssum) {
+  lower <- p - 1 + 1e-6
+  upper <- 1e3
+  if (nu_old < lower || nu_old > upper) return(nu_old)
+  R <- chol(Sigma)
+  logdetSig <- 2 * sum(log(diag(R)))
+  trace_val <- sum(chol2inv(R) * Ssum)
+  qfun <- function(v) {
+    if (!is.finite(v) || v <= p - 1) return(-Inf)
+    (v - p - 1) * T1k / 2 - Nk * v * p * log(2) / 2 -
+      Nk * v * logdetSig / 2 - Nk * lmvgamma(v / 2, p) - trace_val / 2
+  }
+  lhs <- T1k / Nk - logdetSig - p * log(2)
+  f_optim <- function(v) lhs - sum(digamma(v / 2 + (1 - seq_len(p)) / 2))
+  fp_optim <- function(v) -0.5 * sum(trigamma(v / 2 + (1 - seq_len(p)) / 2))
+  curr_nu <- nu_old
+  old_q <- qfun(curr_nu)
+  converged <- FALSE
+  for (nm in seq_len(50L)) {
+    val <- f_optim(curr_nu)
+    grad <- fp_optim(curr_nu)
+    if (!is.finite(val) || !is.finite(grad) || abs(grad) < 1e-12) break
+    if (abs(val) < 1e-8) { converged <- TRUE; break }
+    step <- val / grad
+    fraction <- 1
+    accepted <- FALSE
+    for (back in seq_len(30L)) {
+      proposal <- curr_nu - fraction * step
+      if (is.finite(proposal) && proposal > lower && proposal <= upper &&
+          qfun(proposal) >= old_q - 1e-10) {
+        accepted <- TRUE
+        break
+      }
+      fraction <- fraction / 2
+    }
+    if (!accepted) break
+    difference <- abs(proposal - curr_nu)
+    curr_nu <- proposal
+    old_q <- qfun(curr_nu)
+    if (difference < 1e-7 * (1 + abs(curr_nu))) {
+      converged <- abs(f_optim(curr_nu)) < 1e-6
+      break
+    }
+  }
+  if (!converged) {
+    fallback <- optimize(qfun, interval = c(lower, upper), maximum = TRUE)
+    if (is.finite(fallback$objective) && fallback$objective > old_q)
+      curr_nu <- fallback$maximum
+  }
+  if (qfun(curr_nu) + 1e-8 < qfun(nu_old)) nu_old else curr_nu
 }
