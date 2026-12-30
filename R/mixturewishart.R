@@ -651,6 +651,7 @@ estep <- function(S_list, n, K, pi, Sigma, nu) {
 }
 
 weighted_sums <- function(S_list, K, p, tau) {
+  n <- length(S_list)
   N_k <- colSums(tau)
   Ssum_list <- vector("list", K)
   for (k in seq_len(K)) {
