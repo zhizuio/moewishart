@@ -4,95 +4,75 @@
 \alias{computeIC}
 \title{Information criteria for Wishart mixtures and MoE models}
 \usage{
-computeIC(fit)
+computeIC(fit, S_list = NULL, X = NULL, estimate_nu = NULL)
 }
 \arguments{
 \item{fit}{A fitted object returned by \code{mixturewishart()} or
 \code{moewishart()}.}
+
+\item{S_list}{Original list of SPD observation matrices. Required for
+Bayesian plug-in ICL; not needed for EM.}
+
+\item{X}{Original gating covariate matrix (including intercept if used).
+Required for Bayesian MoE plug-in ICL; not needed otherwise.}
+
+\item{estimate_nu}{Logical indicating whether component degrees of freedom
+were estimated. If NULL, uses \code{fit$estimate_nu}. Supply explicitly
+for older fitted objects that do not store this field.}
 }
 \value{
-- For \code{method="em"}: a list with fields \code{AIC}, \code{BIC}, \code{ICL}.
-- For \code{method="bayes"}: a list with fields ICL and elpd of class
-  `"loo"` as returned by [loo::loo()] that contains fields `estimates`,
-  `pointwise`, `diagnostics`
+For EM, a list containing \code{AIC}, \code{BIC}, \code{ICL},
+  \code{parameter_count}, and \code{ICL_type}. For Bayesian fits,
+  a list containing \code{AIC_plugin}, \code{ICL} (plug-in), \code{BIC_plugin},
+  \code{loglik_plugin}, \code{parameter_count}, \code{ICL_type},
+  and \code{elpd} (a \code{loo} object).
 }
 \description{
-Compute AIC, BIC, and ICL for EM fits; and PSIS-LOO expected
-log predictive density (elpd_loo) for Bayesian fits. Supports
-\code{mixturewishart} (finite mixture) and \code{moewishart} (MoE with
-covariates in gating).
+Compute AIC, BIC, and ICL for EM fits; and a posterior-mean plug-in
+ICL and AIC approximations together with PSIS-LOO expected log predictive density
+for Bayesian fits. Supports \code{mixturewishart} and \code{moewishart}.
 }
 \details{
-For EM fits:
-\itemize{
-  \item AIC: \eqn{\mathrm{AIC} = 2k - 2\ell},
-        where \eqn{k} is the number of free parameters and
-        \eqn{\ell} is the maximized log-likelihood (last EM iteration).
-  \item BIC: \eqn{\mathrm{BIC} = k \log n - 2\ell}.
-  \item ICL: \eqn{\mathrm{ICL} = \mathrm{BIC} - 2\sum_{i=1}^n
-        \sum_{k=1}^K \tau_{ik}\log \tau_{ik}},
-        i.e., BIC plus the entropy term (classification likelihood
-        approximation).
-}
+For EM fits, AIC and BIC use the final observed-data log likelihood
+and the number \eqn{d} of free parameters:
+\deqn{\mathrm{AIC}=2d-2\ell,\quad \mathrm{BIC}=d\log(n)-2\ell.}
+The conventional BIC-scale classification approximation is
+\deqn{\mathrm{ICL}=\mathrm{BIC}-2\sum_{i,k}\tau_{ik}\log\tau_{ik}.}
+Here \eqn{\tau} is \code{fit$tau} for mixture EM or \code{fit$gamma}
+for MoE EM. Zeros contribute zero to the entropy.
 
-Parameter counting \eqn{k}:
-\itemize{
-  \item For \code{mixturewishart}:
-        \eqn{k = (K-1) + K \cdot \frac{p(p+1)}{2} + K \cdot \mathbb{I}[\text{estimate }\nu]},
-        where \eqn{(K-1)} are mixture weights, each \eqn{\Sigma_k} has
-        \eqn{\frac{p(p+1)}{2}} free parameters, and \eqn{\nu_k} adds 1
-        per component when estimated.
-  \item For \code{moewishart}:
-        \eqn{k = q\,(K-1) + K \cdot \frac{p(p+1)}{2} + K \cdot \mathbb{I}[\text{estimate }\nu]},
-        where \eqn{q\,(K-1)} are gating regression coefficients
-        (last class is reference with zero column).
-}
+Parameter counts are \eqn{d=(K-1)+Kp(p+1)/2+K I_\nu} for the
+ordinary mixture and \eqn{d=q(K-1)+Kp(p+1)/2+K I_\nu} for MoE,
+where \eqn{I_\nu} indicates whether degrees of freedom are estimated.
 
-For Bayesian fits:
-\itemize{
-  \item elpd_loo: computed via \code{loo::loo} using per-observation
-        log-likelihood draws. Requires \code{fit$loglik_individual}
-        as a matrix of size \eqn{S \times n} (draws by observations),
-        as produced by the provided samplers. Returns \code{elpd_loo},
-        \code{se_elpd_loo}, \code{p_loo}, and \code{looic}.
-}
+For Bayesian fits, this function reports **plug-in approximations**,
+not conventional MLE-based AIC or integrated complete-data ICL:
+\deqn{\mathrm{AIC}_{plug}=2d-2\ell(\bar\theta).}
+\deqn{\mathrm{ICL}_{plug}= -2\ell(\bar\theta)+d\log n
+-2\sum_{i,k}\tau_{ik}(\bar\theta)\log\tau_{ik}(\bar\theta).}
+The posterior means \eqn{\bar\theta} are formed after ordering
+components by increasing degrees of freedom at each retained draw.
+MoE gating coefficients are rebased so that the last ordered component
+is the reference. This relabeling convention may be unreliable if
+component degrees of freedom overlap substantially.
 
-Notes:
-\itemize{
-  \item AIC/BIC/ICL are defined for MLE (EM) fits. For Bayesian fits,
-        prefer elpd_loo (or WAIC) rather than AIC/BIC.
-  \item The entropy term in ICL uses EM responsibilities
-        \eqn{\tau_{ik}} (field \code{tau} for \code{mixturewishart},
-        \code{gamma} for \code{moewishart}).
-}
+Bayesian PSIS-LOO is calculated separately from
+\code{fit$loglik_individual}, assumed to contain one row per original
+MCMC iteration. Burn-in is removed and thinning is applied to those rows.
+Inspect Pareto-k diagnostics before interpreting PSIS-LOO.
 }
 \examples{
-
-# Bayesian example (MoE)
-
-# simulate data
+\dontrun{
 set.seed(123)
-n <- 500 # subjects
-p <- 2
-# True gating coefficients (last column zero)
-set.seed(123)
-Xq <- 3
-K <- 3
-betas <- matrix(runif(Xq * K, -2, 2), nrow = Xq, ncol = K)
+n <- 200; p <- 2; K <- 3; Xq <- 3
+betas <- matrix(runif(Xq * K, -2, 2), Xq, K)
 betas[, K] <- 0
-dat <- simData(n, p,
-  Xq = 3, K = 3, betas = betas,
-  pis = c(0.35, 0.40, 0.25),
-  nus = c(8, 16, 3)
-)
-set.seed(123)
-fit <- moewishart(
-  dat$S,
-  X = cbind(1, dat$X), K = 3,
-  mh_sigma = c(0.2, 0.1, 0.1), # RW-MH variances (length K)
-  mh_beta = c(0.2, 0.2), # RW-MH variances (length K-1)
-  niter = 100, burnin = 50
-)
-computeIC(fit)
-
+dat <- simData(n, p, Xq = Xq, K = K, betas = betas,
+               pis = c(0.35, 0.40, 0.25), nus = c(8, 12, 3))
+X <- cbind(1, dat$X)
+fit <- moewishart(dat$S, X = X, K = K, niter = 1000, burnin = 300)
+computeIC(fit, S_list = dat$S, X = X, estimate_nu = TRUE)
+fit_em <- moewishart(dat$S, X = X, K = K, method = "em")
+computeIC(fit_em, estimate_nu = TRUE)
+}
 }
