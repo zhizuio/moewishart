@@ -95,6 +95,6 @@ fit <- moewishart(
   mh_beta = c(0.2, 0.2), # RW-MH variances (length K-1)
   niter = 100, burnin = 50
 )
-computeIC(fit)
+computeIC(fit, X = cbind(1, dat$X))
 
 }

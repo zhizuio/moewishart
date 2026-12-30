@@ -11,7 +11,7 @@
 #' @name mixturewishart
 #'
 #' @importFrom utils combn
-#' @importFrom stats kmeans
+#' @importFrom stats kmeans optimize
 #'
 #' @param S_list List of length \eqn{n} of SPD matrices, each \eqn{p \times p}.
 #'   These are the observed matrices modeled by a mixture of Wisharts.
@@ -709,7 +709,7 @@ update_nu <- function(p, nu_old, Sigma, Nk, T1k, Ssum) {
     }
   }
   if (!converged) {
-    fallback <- optimize(qfun, interval = c(lower, upper), maximum = TRUE)
+    fallback <- stats::optimize(qfun, interval = c(lower, upper), maximum = TRUE)
     if (is.finite(fallback$objective) && fallback$objective > old_q)
       curr_nu <- fallback$maximum
   }
